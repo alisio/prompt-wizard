@@ -14,6 +14,7 @@ from pathlib import Path
 
 from prompt_wizard.config import AppConfig
 from prompt_wizard.embedder import Embedder
+from prompt_wizard.engine.orchestrator import validate_transition
 from prompt_wizard.llm_client import LLMClient, Message
 from prompt_wizard.metrics import (
     cosine_similarity,
@@ -60,6 +61,7 @@ def run_evaluation(
         raise ValueError(f"Evaluation {evaluation_id} not found")
 
     # Transition to running
+    validate_transition(ev.status, Status.RUNNING)
     repo.update_evaluation_status(evaluation_id, Status.RUNNING)
 
     # Read CSV

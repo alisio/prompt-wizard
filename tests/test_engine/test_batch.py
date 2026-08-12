@@ -300,3 +300,32 @@ class TestRunEvaluation:
 
         assert len(captured) == 1
         assert "Please process: test" in captured[0]
+
+
+# ---------------------------------------------------------------------------
+# S3 — Fix: validate_transition in batch.py
+# ---------------------------------------------------------------------------
+
+
+class TestS3BatchValidateTransition:
+    """S3: batch.run_evaluation must validate transition before RUNNING."""
+
+    def test_completed_evaluation_cannot_be_restarted(
+        self, repo: Repository, config: AppConfig,
+        embedder: Embedder,
+    ) -> None:
+        """COMPLETED evaluation raises ValueError on start."""
+        ev = repo.add_evaluation(
+            Evaluation(csv_path="/tmp/nonexistent.csv", target_profile="gpt-4o")
+        )
+        assert ev.id is not None
+        repo.update_evaluation_status(ev.id, Status.COMPLETED)
+
+        with pytest.raises(ValueError, match="Invalid transition"):
+            run_evaluation(
+                evaluation_id=ev.id,
+                config=config,
+                repo=repo,
+                llm=_EvalLLM(),
+                embedder=embedder,
+            )

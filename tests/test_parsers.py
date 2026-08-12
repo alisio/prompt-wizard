@@ -180,3 +180,40 @@ class TestExportJSON:
 
     def test_empty_list(self) -> None:
         assert export_json([]) == "[]"
+
+
+# ---------------------------------------------------------------------------
+# S5 — CSV injection sanitization
+# ---------------------------------------------------------------------------
+
+
+class TestCsvInjection:
+    """export_csv must sanitize cells starting with =, +, -, @."""
+
+    def test_equals_prefix_is_sanitized(self) -> None:
+        """Cell starting with '=' gets a single-quote prefix."""
+        rows = [{"value": "=CMD(1)"}]
+        result = export_csv(rows)
+        assert "'=CMD(1)" in result
+
+    def test_plus_prefix_is_sanitized(self) -> None:
+        rows = [{"value": "+1+2"}]
+        result = export_csv(rows)
+        assert "'+1+2" in result
+
+    def test_minus_prefix_is_sanitized(self) -> None:
+        rows = [{"value": "-1"}]
+        result = export_csv(rows)
+        assert "'-1" in result
+
+    def test_at_prefix_is_sanitized(self) -> None:
+        rows = [{"value": "@SUM"}]
+        result = export_csv(rows)
+        assert "'@SUM" in result
+
+    def test_normal_cells_unchanged(self) -> None:
+        """Normal values are not prefixed."""
+        rows = [{"name": "Alice", "score": "95"}]
+        result = export_csv(rows)
+        assert "=Alice" not in result
+        assert "Alice" in result

@@ -208,6 +208,21 @@ def coletar_scores(
                 median_feedbacks.append(fb)
                 seen.add(fb)
 
+    # S2 fix: for even N, when no sample has exact median score,
+    # select the 1-2 middle samples (after sorting) and use their feedbacks
+    if not median_feedbacks:
+        sorted_results = sorted(results, key=lambda r: r["score"])
+        mid = len(sorted_results) // 2
+        if len(sorted_results) % 2 == 0:
+            candidates = [sorted_results[mid - 1], sorted_results[mid]]
+        else:
+            candidates = [sorted_results[mid]]
+        for r in candidates:
+            fb = r.get("feedback", "")
+            if fb and fb not in seen:
+                median_feedbacks.append(fb)
+                seen.add(fb)
+
     feedback_composto = " | ".join(median_feedbacks) if median_feedbacks else None
     return (score_mediana, feedback_composto)
 

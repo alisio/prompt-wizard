@@ -136,6 +136,9 @@ def export_csv(rows: list[dict[str, Any]]) -> str:
     The first row's keys define the header.  An empty list returns
     an empty string.
 
+    Cells starting with ``=``, ``+``, ``-``, or ``@`` are prefixed
+    with a single quote (``'``) to prevent CSV injection attacks.
+
     Args:
         rows: List of dicts, each representing a row.
 
@@ -145,10 +148,24 @@ def export_csv(rows: list[dict[str, Any]]) -> str:
     if not rows:
         return ""
 
+    # S5: sanitize cells against CSV injection
+    _DANGEROUS_PREFIXES = ("=", "+", "-", "@")
+
+    def _sanitize(value: Any) -> str:
+        s = str(value)
+        if s and s[0] in _DANGEROUS_PREFIXES:
+            return "'" + s
+        return s
+
+    sanitized = [
+        {k: _sanitize(v) for k, v in row.items()}
+        for row in rows
+    ]
+
     output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=list(rows[0].keys()))
+    writer = csv.DictWriter(output, fieldnames=list(sanitized[0].keys()))
     writer.writeheader()
-    writer.writerows(rows)
+    writer.writerows(sanitized)
     return output.getvalue()
 
 

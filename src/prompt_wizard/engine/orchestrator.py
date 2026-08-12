@@ -17,10 +17,10 @@ from prompt_wizard.models import Status
 
 TRANSITIONS: dict[Status, set[Status]] = {
     Status.PENDING: {Status.RUNNING, Status.STOPPED},
-    Status.RUNNING: {Status.COMPLETED, Status.FAILED, Status.STOPPED},
+    Status.RUNNING: {Status.COMPLETED, Status.FAILED, Status.STOPPED, Status.RUNNING},
     Status.COMPLETED: {Status.COMPLETED},  # idempotent
     Status.FAILED: {Status.FAILED},  # idempotent
-    Status.STOPPED: {Status.STOPPED},  # idempotent
+    Status.STOPPED: {Status.RUNNING, Status.STOPPED},  # resume allowed
 }
 
 

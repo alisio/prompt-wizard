@@ -313,3 +313,76 @@ class TestBestIteration:
         best = _best_iteration(iters, tie_break="oldest")
         assert best is not None
         assert best.number == 1
+
+
+# ---------------------------------------------------------------------------
+# S2 — Fix: even N median feedback
+# ---------------------------------------------------------------------------
+
+
+class TestS2EvenNMedianFeedback:
+    """S2: coletar_scores with even N should select 2 middle samples."""
+
+    def test_even_n_uses_two_middle_feedbacks(self) -> None:
+        """N=2, scores [70, 90] → median 80 → feedbacks from both middle samples."""
+        scores_data = [
+            {"score": 70, "feedback": "Too verbose."},
+            {"score": 90, "feedback": "Excellent precision."},
+        ]
+
+        call_idx = [0]
+
+        class _SeqLLM:
+            def complete(self, profile: str, messages: list[Message]) -> str:
+                d = scores_data[call_idx[0]]
+                call_idx[0] += 1
+                return f'{{"score": {d["score"]}, "feedback": "{d["feedback"]}"}}'
+
+        score_m, feedback = coletar_scores(
+            llm=_SeqLLM(),
+            profile="gpt-4o",
+            prompt="P",
+            desired_output="O",
+            context_input=None,
+            samples=2,
+            temperature=0.0,
+            max_retries_per_sample=1,
+        )
+        assert score_m == pytest.approx(80.0)
+        assert feedback is not None
+        assert "Too verbose" in feedback
+        assert "Excellent precision" in feedback
+
+    def test_even_n_concatenates_unique_only(self) -> None:
+        """N=4 with duplicate feedbacks should concatenate unique."""
+        scores_data = [
+            {"score": 60, "feedback": "Low."},
+            {"score": 70, "feedback": "OK."},
+            {"score": 80, "feedback": "Good."},
+            {"score": 90, "feedback": "Good."},  # duplicate
+        ]
+
+        call_idx = [0]
+
+        class _SeqLLM:
+            def complete(self, profile: str, messages: list[Message]) -> str:
+                d = scores_data[call_idx[0]]
+                call_idx[0] += 1
+                return f'{{"score": {d["score"]}, "feedback": "{d["feedback"]}"}}'
+
+        score_m, feedback = coletar_scores(
+            llm=_SeqLLM(),
+            profile="gpt-4o",
+            prompt="P",
+            desired_output="O",
+            context_input=None,
+            samples=4,
+            temperature=0.0,
+            max_retries_per_sample=1,
+        )
+        assert score_m == pytest.approx(75.0)
+        assert feedback is not None
+        assert "OK." in feedback
+        assert "Good." in feedback
+        # "Good." appears only once
+        assert feedback.count("Good.") == 1

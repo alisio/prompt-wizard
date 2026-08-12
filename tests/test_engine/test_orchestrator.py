@@ -80,10 +80,6 @@ class TestValidateTransition:
         with pytest.raises(ValueError, match="Invalid transition"):
             validate_transition(Status.FAILED, Status.RUNNING)
 
-    def test_stopped_to_running_invalid(self) -> None:
-        with pytest.raises(ValueError, match="Invalid transition"):
-            validate_transition(Status.STOPPED, Status.RUNNING)
-
     def test_stopped_to_completed_invalid(self) -> None:
         with pytest.raises(ValueError, match="Invalid transition"):
             validate_transition(Status.STOPPED, Status.COMPLETED)
@@ -109,3 +105,11 @@ class TestValidateTransition:
         """Every Status appears at least once as a source in TRANSITIONS."""
         for st in Status:
             assert st in TRANSITIONS, f"Missing source state {st} in TRANSITIONS"
+
+    def test_stopped_to_running_is_valid(self) -> None:
+        """STOPPED→RUNNING should be valid for resume (decision a)."""
+        validate_transition(Status.STOPPED, Status.RUNNING)
+
+    def test_running_to_running_is_valid(self) -> None:
+        """RUNNING→RUNNING should be idempotent."""
+        validate_transition(Status.RUNNING, Status.RUNNING)
