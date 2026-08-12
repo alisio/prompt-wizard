@@ -1,12 +1,132 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Prompt Wizard</title>
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <h1>Prompt Wizard</h1>
-  <p>Prompt Wizard SPA — loading...</p>
+  <a class="skip-link" href="#main">Ir para o conteúdo</a>
+
+  <header>
+    <h1>Prompt Wizard</h1>
+    <p class="subtitle">Ferramenta de refinamento iterativo de prompts</p>
+  </header>
+
+  <nav aria-label="Navegação principal">
+    <div role="tablist" aria-label="Seções" class="tabs">
+      <button role="tab" aria-selected="true" aria-controls="panel-runs" id="tab-runs" tabindex="0">
+        <svg class="icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        Gerações
+      </button>
+      <button role="tab" aria-selected="false" aria-controls="panel-evals" id="tab-evals" tabindex="-1">
+        <svg class="icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Avaliações
+      </button>
+    </div>
+  </nav>
+
+  <div aria-live="polite" id="status-announcer" class="sr-only"></div>
+
+  <main id="main">
+    <!-- ============================================================ -->
+    <!-- Panel: Gerações (Runs)                                        -->
+    <!-- ============================================================ -->
+    <div role="tabpanel" id="panel-runs" aria-labelledby="tab-runs" class="tabpanel">
+      <!-- Formulário de nova geração -->
+      <section aria-labelledby="run-form-heading" class="card">
+        <h2 id="run-form-heading">Nova geração</h2>
+        <form id="run-form" novalidate>
+          <div class="field">
+            <label for="run-desired-output">Descrição da saída desejada <span aria-hidden="true">*</span></label>
+            <textarea id="run-desired-output" name="desired_output" required rows="3"
+              placeholder="Descreva o que o prompt deve gerar..."></textarea>
+          </div>
+          <div class="field">
+            <label for="run-context-input">Contexto (opcional)</label>
+            <textarea id="run-context-input" name="context_input" rows="2"
+              placeholder="Informações de contexto adicionais..."></textarea>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="run-target-score">Score alvo (opcional)</label>
+              <input type="number" id="run-target-score" name="target_score" min="0" max="100"
+                placeholder="Ex.: 85">
+            </div>
+            <div class="field">
+              <label for="run-max-iterations">Máx. iterações (opcional)</label>
+              <input type="number" id="run-max-iterations" name="max_iterations" min="1" max="100"
+                placeholder="Ex.: 10">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary">
+            <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+            Iniciar geração
+          </button>
+        </form>
+      </section>
+
+      <!-- Lista de gerações -->
+      <section aria-labelledby="runs-list-heading" class="card">
+        <h2 id="runs-list-heading">Gerações recentes</h2>
+        <div id="run-list" aria-live="polite">
+          <p class="loading-msg">Carregando...</p>
+        </div>
+      </section>
+
+      <!-- Detalhe da geração -->
+      <section aria-labelledby="run-detail-heading" class="card">
+        <h2 id="run-detail-heading">Detalhe da geração</h2>
+        <div id="run-detail" aria-busy="false">
+          <p class="muted">Selecione uma geração para ver detalhes.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- Panel: Avaliações (Evaluations)                               -->
+    <!-- ============================================================ -->
+    <div role="tabpanel" id="panel-evals" aria-labelledby="tab-evals" class="tabpanel" hidden>
+      <!-- Formulário de nova avaliação -->
+      <section aria-labelledby="eval-form-heading" class="card">
+        <h2 id="eval-form-heading">Nova avaliação</h2>
+        <form id="eval-form" novalidate>
+          <div class="field">
+            <label for="eval-csv-path">Caminho do arquivo CSV <span aria-hidden="true">*</span></label>
+            <input type="text" id="eval-csv-path" name="csv_path" required
+              placeholder="/caminho/para/avaliacao.csv">
+          </div>
+          <div class="field">
+            <label for="eval-message-template">Template de mensagem (opcional)</label>
+            <input type="text" id="eval-message-template" name="message_template"
+              placeholder="{input}">
+          </div>
+          <button type="submit" class="btn btn-primary">
+            <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Avaliar
+          </button>
+        </form>
+      </section>
+
+      <!-- Lista de avaliações -->
+      <section aria-labelledby="evals-list-heading" class="card">
+        <h2 id="evals-list-heading">Avaliações recentes</h2>
+        <div id="eval-list" aria-live="polite">
+          <p class="loading-msg">Carregando...</p>
+        </div>
+      </section>
+
+      <!-- Detalhe da avaliação -->
+      <section aria-labelledby="eval-detail-heading" class="card">
+        <h2 id="eval-detail-heading">Detalhe da avaliação</h2>
+        <div id="eval-detail" aria-busy="false">
+          <p class="muted">Selecione uma avaliação para ver detalhes.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>
