@@ -47,6 +47,12 @@ class Repository(Protocol):
         """Update the status of a run and return it, or None if not found."""
         ...
 
+    def update_run_best(
+        self, run_id: int, best_prompt: str, best_score: float,
+    ) -> Run | None:
+        """Update the best_prompt and best_score on a run."""
+        ...
+
     def add_iteration(self, iteration: Iteration) -> Iteration:
         """Persist a new Iteration and return it."""
         ...
@@ -171,6 +177,20 @@ class SqliteRepository:
             if run is None:
                 return None
             run.status = status
+            s.add(run)
+            s.commit()
+            s.refresh(run)
+            return run
+
+    def update_run_best(
+        self, run_id: int, best_prompt: str, best_score: float,
+    ) -> Run | None:
+        with self._session() as s:
+            run = s.exec(select(Run).where(Run.id == run_id)).one_or_none()
+            if run is None:
+                return None
+            run.best_prompt = best_prompt
+            run.best_score = best_score
             s.add(run)
             s.commit()
             s.refresh(run)

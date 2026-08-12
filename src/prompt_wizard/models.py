@@ -48,6 +48,8 @@ class Run(SQLModel, table=True):
         target_score: Score threshold (0-100) that triggers early stop.
         max_failed_iterations: Max consecutive failed iterations before abort.
         tie_break: Tie-breaking strategy (``"oldest"`` or ``"newest"``).
+        best_prompt: Best prompt from the completed run (optional).
+        best_score: Best score from the completed run (optional).
         created_at: Naive UTC creation timestamp.
     """
 
@@ -62,6 +64,8 @@ class Run(SQLModel, table=True):
     target_score: int = Field(default=85)
     max_failed_iterations: int = Field(default=5)
     tie_break: str = Field(default="oldest", max_length=20)
+    best_prompt: str | None = Field(default=None, max_length=10000)
+    best_score: float | None = Field(default=None)
     created_at: datetime = Field(
         default_factory=datetime.utcnow,
     )
