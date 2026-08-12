@@ -1,0 +1,29 @@
+# Prompt Wizard — configuration example
+# Copy this file to config.yaml and adjust as needed.
+
+provider:
+  # Max retries per LLM API call
+  max_retries: 3
+
+reviewer:
+  # Number of scoring samples per iteration
+  samples: 3
+  # Temperature for reviewer LLM calls
+  temperature: 0.0
+  # Max retries per individual scoring sample
+  max_retries_per_sample: 2
+
+implementer:
+  # Max retries for prompt generation calls
+  max_retries: 1
+
+run:
+  # Target score (0–100) that stops iteration when reached
+  target_score: 85
+  # Maximum number of iterations per run
+  max_iterations: 5
+  # Max failed iterations before aborting (defaults to max_iterations)
+  max_failed_iterations: 5
+
+# Tie-breaking strategy: "oldest" picks the earliest iteration on equal scores
+tie_break: "oldest"

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "prompt-wizard"
+version = "0.1.0"
+description = "Prompt Wizard — iterative prompt refinement engine"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlmodel",
+    "typer",
+    "pyyaml",
+    "httpx",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "respx", "pytest-cov"]
+
+[project.scripts]
+prompt-wizard = "prompt_wizard.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prompt_wizard"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/prompt_wizard/static" = "prompt_wizard/static"

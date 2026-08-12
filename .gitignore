@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.db
+dist/
+.pytest_cache/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+config.yaml
+config.*.yaml
+!config.example.yaml
