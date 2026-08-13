@@ -51,7 +51,7 @@ class CreateEvaluationRequest(BaseModel):
     """Request body for POST /api/evaluations."""
 
     csv_path: str = Field(min_length=1, max_length=2000)
-    target_profile: str = Field(min_length=1, max_length=200)
+    target_profile: str | None = None
     implementer_profile: str | None = None
     reviewer_profile: str | None = None
     message_template: str | None = None
@@ -153,7 +153,7 @@ def create_app(
         repo: Repository = app.state.repo
         cfg: AppConfig = app.state.config
 
-        profile = payload.target_profile or "gpt-4o"
+        profile = payload.target_profile
         target = payload.target_score or cfg.run_defaults.target_score
         max_iter = payload.max_iterations or cfg.run_defaults.max_iterations
 
