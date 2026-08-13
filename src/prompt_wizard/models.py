@@ -44,6 +44,10 @@ class Run(SQLModel, table=True):
         desired_output: Description of the desired output to guide refinement.
         context_input: Optional user/context description.
         target_profile: LLM model profile identifier (e.g. ``"gpt-4o"``).
+        implementer_profile: Optional model override for the implementer role
+            (``None`` = use the config's implementer model).
+        reviewer_profile: Optional model override for the reviewer role
+            (``None`` = use the config's reviewer model).
         max_iterations: Maximum number of iterations before stopping.
         target_score: Score threshold (0-100) that triggers early stop.
         max_failed_iterations: Max consecutive failed iterations before abort.
@@ -60,6 +64,8 @@ class Run(SQLModel, table=True):
     desired_output: str = Field(max_length=5000)
     context_input: str | None = Field(default=None, max_length=5000)
     target_profile: str = Field(max_length=200)
+    implementer_profile: str | None = Field(default=None, max_length=200)
+    reviewer_profile: str | None = Field(default=None, max_length=200)
     max_iterations: int = Field(default=5)
     target_score: int = Field(default=85)
     max_failed_iterations: int = Field(default=5)
@@ -120,6 +126,10 @@ class Evaluation(SQLModel, table=True):
         status: Current lifecycle status (default *pending*).
         csv_path: Path to the CSV file with input/expected columns.
         target_profile: LLM model profile to evaluate.
+        implementer_profile: Optional model override for the implementer role
+            (kept for symmetry with ``Run``; unused today).
+        reviewer_profile: Optional model override for the reviewer role
+            (kept for symmetry with ``Run``; unused today).
         message_template: Template for the evaluation prompt
             (default ``"{input}"``).
         avg_score: Average score across all processed rows.
@@ -136,6 +146,8 @@ class Evaluation(SQLModel, table=True):
     status: Status = Field(default=Status.PENDING)
     csv_path: str = Field(max_length=2000)
     target_profile: str = Field(max_length=200)
+    implementer_profile: str | None = Field(default=None, max_length=200)
+    reviewer_profile: str | None = Field(default=None, max_length=200)
     message_template: str = Field(default="{input}", max_length=2000)
     avg_score: float | None = Field(default=None)
     p50_score: float | None = Field(default=None)

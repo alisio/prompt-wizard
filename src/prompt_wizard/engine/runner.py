@@ -20,7 +20,7 @@ from prompt_wizard.engine.agents import (
     implementar_prompt,
 )
 from prompt_wizard.engine.orchestrator import should_stop, validate_transition
-from prompt_wizard.llm_client import LLMClient, Message
+from prompt_wizard.llm_client import LLMRegistryProto, Message
 from prompt_wizard.models import Iteration, Status
 from prompt_wizard.notifier import NoopNotifier, Notifier
 from prompt_wizard.repository import Repository
@@ -32,7 +32,7 @@ def run_prompt_wizard(
     run_id: int,
     config: AppConfig,
     repo: Repository,
-    llm: LLMClient,
+    llm_registry: LLMRegistryProto,
     notifier: Notifier | None = None,
 ) -> None:
     """Execute a prompt-wizard run in the foreground (blocking).
@@ -44,7 +44,7 @@ def run_prompt_wizard(
         run_id: ID of the run to execute.
         config: Application configuration snapshot.
         repo: Repository for persistence.
-        llm: LLM client for implementer and reviewer.
+        llm_registry: LLM registry providing a client per role.
         notifier: Lifecycle notifier (default ``NoopNotifier``).
 
     Raises:
@@ -83,8 +83,8 @@ def run_prompt_wizard(
         logger.info("Run %d: iteration %d/%d — implementer", run_id, iteration_num, max_iter)
         try:
             prompt = implementar_prompt(
-                llm=llm,
-                profile=run.target_profile,
+                llm=llm_registry.for_role("implementer"),
+                profile=run.implementer_profile or None,
                 desired_output=run.desired_output,
                 context_input=run.context_input,
                 feedback_anterior=_get_last_feedback(repo, run_id),
@@ -109,8 +109,8 @@ def run_prompt_wizard(
         # --- Execute prompt on target ---
         actual_output: str | None = None
         try:
-            actual_output = llm.complete(
-                profile=run.target_profile,
+            actual_output = llm_registry.for_role("target").complete(
+                profile=run.target_profile or None,
                 messages=[Message(role="system", content=prompt)],
             )
         except Exception as exc:  # noqa: BLE001
@@ -124,8 +124,8 @@ def run_prompt_wizard(
         feedback: str | None = None
         try:
             score, feedback = coletar_scores(
-                llm=llm,
-                profile=run.target_profile,
+                llm=llm_registry.for_role("reviewer"),
+                profile=run.reviewer_profile or None,
                 prompt=prompt,
                 desired_output=run.desired_output,
                 context_input=run.context_input,

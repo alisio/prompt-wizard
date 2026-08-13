@@ -15,7 +15,7 @@ from pathlib import Path
 from prompt_wizard.config import AppConfig
 from prompt_wizard.embedder import Embedder
 from prompt_wizard.engine.orchestrator import validate_transition
-from prompt_wizard.llm_client import LLMClient, Message
+from prompt_wizard.llm_client import LLMRegistryProto, Message
 from prompt_wizard.metrics import (
     cosine_similarity,
     levenshtein_ratio,
@@ -33,7 +33,7 @@ def run_evaluation(
     evaluation_id: int,
     config: AppConfig,
     repo: Repository,
-    llm: LLMClient,
+    llm_registry: LLMRegistryProto,
     embedder: Embedder,
 ) -> None:
     """Execute a batch CSV evaluation.
@@ -50,7 +50,7 @@ def run_evaluation(
         evaluation_id: ID of the evaluation in *repo*.
         config: Application configuration.
         repo: Repository for persistence.
-        llm: LLM client for completions.
+        llm_registry: LLM registry providing a client per role.
         embedder: Embedder for cosine similarity.
 
     Raises:
@@ -90,8 +90,8 @@ def run_evaluation(
         feedback: str | None = None
 
         try:
-            response = llm.complete(
-                profile=ev.target_profile,
+            response = llm_registry.for_role("target").complete(
+                profile=ev.target_profile or None,
                 messages=[Message(role="user", content=prompt)],
             )
         except Exception as exc:  # noqa: BLE001

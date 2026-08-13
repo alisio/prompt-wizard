@@ -19,7 +19,7 @@ from prompt_wizard.config import (
     RunDefaults,
 )
 from prompt_wizard.embedder import DeterministicEmbedder, Embedder
-from prompt_wizard.llm_client import LLMClient, Message
+from prompt_wizard.llm_client import LLMRegistryProto, Message
 from prompt_wizard.models import (
     Evaluation,
     EvaluationRow,
@@ -29,6 +29,7 @@ from prompt_wizard.models import (
     Status,
 )
 from prompt_wizard.repository import Repository, SqliteRepository
+from tests.conftest import FakeLLMRegistry
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -67,9 +68,9 @@ class _MockLLM:
 
     def __init__(self, response: str = '{"score": 85, "feedback": "Good."}') -> None:
         self.response = response
-        self.calls: list[tuple[str, list[Message]]] = []
+        self.calls: list[tuple[str | None, list[Message]]] = []
 
-    def complete(self, profile: str, messages: list[Message]) -> str:
+    def complete(self, profile: str | None, messages: list[Message]) -> str:
         self.calls.append((profile, messages))
         return self.response
 
@@ -82,12 +83,12 @@ class _MockLLM:
 def _app(
     config: AppConfig,
     repo: Repository,
-    llm: LLMClient | None = None,
+    llm_registry: LLMRegistryProto | None = None,
     embedder: Embedder | None = None,
 ) -> TestClient:
-    _llm = llm or _MockLLM()
+    _registry = llm_registry or FakeLLMRegistry(_MockLLM())
     _embedder = embedder or DeterministicEmbedder(dimension=8, seed=42)
-    app = create_app(config=config, repository=repo, llm=_llm, embedder=_embedder)
+    app = create_app(config=config, repository=repo, llm_registry=_registry, embedder=_embedder)
     return TestClient(app)
 
 
@@ -127,6 +128,23 @@ class TestCreateRun:
         # Missing required field desired_output
         resp = client.post("/api/runs", json={"target_score": "abc"})
         assert resp.status_code == 422
+
+    def test_with_implementer_and_reviewer_profile(
+        self, config: AppConfig, repo: Repository,
+    ) -> None:
+        """CreateRunRequest with implementer_profile/reviewer_profile creates Run."""
+        client = _app(config, repo)
+        resp = client.post("/api/runs", json={
+            "desired_output": "Translate",
+            "target_profile": "target-model",
+            "implementer_profile": "impl-model",
+            "reviewer_profile": "rev-model",
+        })
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["target_profile"] == "target-model"
+        assert data["implementer_profile"] == "impl-model"
+        assert data["reviewer_profile"] == "rev-model"
 
     def test_saves_snapshot(self, config: AppConfig, repo: Repository) -> None:
         client = _app(config, repo)
@@ -227,7 +245,7 @@ class TestStartRun:
         ))
         assert run.id is not None
         llm = _MockLLM('{"score": 90, "feedback": "Great."}')
-        client = _app(config, repo, llm=llm)
+        client = _app(config, repo, llm_registry=FakeLLMRegistry(llm))
         resp = client.post(f"/api/runs/{run.id}/start")
         assert resp.status_code == 202
 
@@ -278,7 +296,7 @@ class TestDoubleStart:
         run = repo.add_run(Run(desired_output="Test", target_profile="gpt-4o"))
         assert run.id is not None
         llm = _MockLLM('{"score": 90, "feedback": "Great."}')
-        client = _app(config, repo, llm=llm)
+        client = _app(config, repo, llm_registry=FakeLLMRegistry(llm))
 
         resp1 = client.post(f"/api/runs/{run.id}/start")
         assert resp1.status_code == 202
@@ -320,13 +338,13 @@ class TestBackgroundCrash:
         assert run.id is not None
 
         class _CrashLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 msg = ", ".join(m.content for m in messages)
                 if "prompt engineer" in msg.lower():
                     raise RuntimeError("Implementer crashed")
                 return '{"score": 50, "feedback": "OK."}'
 
-        client = _app(config, repo, llm=_CrashLLM())
+        client = _app(config, repo, llm_registry=FakeLLMRegistry(_CrashLLM()))
         resp = client.post(f"/api/runs/{run.id}/start")
         assert resp.status_code == 202
 
@@ -376,10 +394,10 @@ class TestBackgroundCrash:
         assert run.id is not None
 
         class _AlwaysCrashLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 raise RuntimeError("Always crashes")
 
-        client = _app(config, repo, llm=_AlwaysCrashLLM())
+        client = _app(config, repo, llm_registry=FakeLLMRegistry(_AlwaysCrashLLM()))
         resp = client.post(f"/api/runs/{run.id}/start")
         assert resp.status_code == 202
 
@@ -482,14 +500,14 @@ class TestResumeRun:
         import time
 
         class _SlowLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 if any("prompt engineer" in m.content.lower() for m in messages):
                     return '{"prompt": "You are helpful."}'
                 # Return low score so run doesn't complete
                 time.sleep(0.2)
                 return '{"score": 30, "feedback": "Needs improvement."}'
 
-        client = _app(config, repo, llm=_SlowLLM())
+        client = _app(config, repo, llm_registry=FakeLLMRegistry(_SlowLLM()))
 
         # Start
         resp1 = client.post(f"/api/runs/{run.id}/start")

@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 def implementar_prompt(
     llm: LLMClient,
-    profile: str,
+    profile: str | None,
     desired_output: str,
     context_input: str | None,
     feedback_anterior: str | None,
@@ -36,7 +36,8 @@ def implementar_prompt(
 
     Args:
         llm: LLM client for completions.
-        profile: Model profile (e.g. ``"gpt-4o"``).
+        profile: Model profile (e.g. ``"gpt-4o"``), or ``None`` to use
+            the client's default model.
         desired_output: Description of what the prompt should achieve.
         context_input: Optional user/context description.
         feedback_anterior: Feedback from the previous iteration (if any).
@@ -86,7 +87,7 @@ def implementar_prompt(
 
 def _call_reviewer(
     llm: LLMClient,
-    profile: str,
+    profile: str | None,
     prompt: str,
     desired_output: str,
     context_input: str | None,
@@ -137,7 +138,7 @@ def _call_reviewer(
 
 def coletar_scores(
     llm: LLMClient,
-    profile: str,
+    profile: str | None,
     prompt: str,
     desired_output: str,
     context_input: str | None,
@@ -157,7 +158,7 @@ def coletar_scores(
 
     Args:
         llm: LLM client.
-        profile: Model profile.
+        profile: Model profile, or ``None`` to use the client's default model.
         prompt: Candidate prompt to evaluate.
         desired_output: What the prompt should achieve.
         context_input: Optional context.

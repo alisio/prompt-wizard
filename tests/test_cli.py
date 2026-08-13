@@ -96,7 +96,7 @@ class TestWizardCommand:
             run_id: int,
             config: Any,
             repo: Any,
-            llm: Any,
+            llm_registry: Any,
             notifier: Any = None,
         ) -> None:
             # Simulate what the real runner does: persist a best prompt
@@ -137,7 +137,7 @@ class TestWizardCommand:
             run_id: int,
             config: Any,
             repo: Any,
-            llm: Any,
+            llm_registry: Any,
             notifier: Any = None,
         ) -> None:
             repo.update_run_status(run_id, Status.FAILED)
@@ -164,7 +164,7 @@ class TestWizardCommand:
             run_id: int,
             config: Any,
             repo: Any,
-            llm: Any,
+            llm_registry: Any,
             notifier: Any = None,
         ) -> None:
             repo.update_run_best(run_id, "prompt", 80.0)
@@ -187,13 +187,13 @@ class TestWizardCommand:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """``--model`` should override the LLM model."""
+        """``--profile`` should override the target LLM model."""
 
         def fake_run_prompt_wizard(
             run_id: int,
             config: Any,
             repo: Any,
-            llm: Any,
+            llm_registry: Any,
             notifier: Any = None,
         ) -> None:
             repo.update_run_best(run_id, "prompt", 80.0)
@@ -207,7 +207,7 @@ class TestWizardCommand:
         result = runner.invoke(app, [
             "wizard",
             "--desired-output", "test",
-            "--model", "gpt-4-turbo",
+            "--profile", "gpt-4-turbo",
         ])
         assert result.exit_code == 0
 
@@ -255,7 +255,7 @@ class TestWizardEvalCommand:
             evaluation_id: int,
             config: Any,
             repo: Any,
-            llm: Any,
+            llm_registry: Any,
             embedder: Any,
         ) -> None:
             from prompt_wizard.models import EvaluationRow
@@ -302,7 +302,7 @@ class TestWizardEvalCommand:
             evaluation_id: int,
             config: Any,
             repo: Any,
-            llm: Any,
+            llm_registry: Any,
             embedder: Any,
         ) -> None:
             ev = repo.get_evaluation(evaluation_id)
@@ -412,7 +412,7 @@ class TestWizardPolling:
             run_id: int,
             config: Any,
             repo: Any,
-            llm: Any,
+            llm_registry: Any,
             notifier: Any = None,
         ) -> None:
             if notifier is not None:

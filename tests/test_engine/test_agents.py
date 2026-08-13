@@ -25,7 +25,7 @@ from prompt_wizard.models import Iteration
 def _make_fake_llm(response: str) -> LLMClient:
     """Return an ``LLMClient`` (Protocol) that always returns *response*."""
     class _FakeLLM:
-        def complete(self, profile: str, messages: list[Message]) -> str:
+        def complete(self, profile: str | None, messages: list[Message]) -> str:
             return response
     return _FakeLLM()
 
@@ -36,7 +36,7 @@ def _make_fake_llm_sequence(responses: list[str]) -> LLMClient:
         def __init__(self) -> None:
             self._idx = 0
 
-        def complete(self, profile: str, messages: list[Message]) -> str:
+        def complete(self, profile: str | None, messages: list[Message]) -> str:
             if self._idx >= len(responses):
                 raise RuntimeError("No more responses")
             val = responses[self._idx]
@@ -48,7 +48,7 @@ def _make_fake_llm_sequence(responses: list[str]) -> LLMClient:
 def _make_fake_llm_fail(error: Exception | None = None) -> LLMClient:
     """Return an ``LLMClient`` that always raises."""
     class _FailLLM:
-        def complete(self, profile: str, messages: list[Message]) -> str:
+        def complete(self, profile: str | None, messages: list[Message]) -> str:
             raise error or RuntimeError("LLM failed")
     return _FailLLM()
 
@@ -90,7 +90,7 @@ class TestImplementarPrompt:
         captured_messages: list[list[Message]] = []
 
         class _CaptureLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 captured_messages.append(messages)
                 return '{"prompt": "Improved prompt."}'
 
@@ -187,7 +187,7 @@ class TestColetarScores:
             def __init__(self) -> None:
                 self._sample_calls: dict[int, int] = {}
 
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 call_count[0] += 1
                 # Make the second sample always fail (exhaust all retries)
                 # sample 2 starts when call_count == 2 (after sample 1 took 1 call)
@@ -235,7 +235,7 @@ class TestColetarScores:
         attempt = [0]
 
         class _RetryOnceLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 attempt[0] += 1
                 if attempt[0] == 1:
                     raise RuntimeError("First attempt fails")
@@ -333,7 +333,7 @@ class TestS2EvenNMedianFeedback:
         call_idx = [0]
 
         class _SeqLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 d = scores_data[call_idx[0]]
                 call_idx[0] += 1
                 return f'{{"score": {d["score"]}, "feedback": "{d["feedback"]}"}}'
@@ -365,7 +365,7 @@ class TestS2EvenNMedianFeedback:
         call_idx = [0]
 
         class _SeqLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 d = scores_data[call_idx[0]]
                 call_idx[0] += 1
                 return f'{{"score": {d["score"]}, "feedback": "{d["feedback"]}"}}'

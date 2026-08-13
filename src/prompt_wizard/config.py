@@ -8,6 +8,8 @@ Typical usage::
 
 from __future__ import annotations
 
+import os
+import re
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,8 +18,58 @@ from typing import Any
 import yaml
 
 # ---------------------------------------------------------------------------
+# Env-var resolution helper
+# ---------------------------------------------------------------------------
+
+_ENV_VAR_RE = re.compile(r"^\$\{?(\w+)\}?$")
+
+
+def _resolve_env(value: str | None) -> str | None:
+    """Resolve ``${VAR}`` or ``$VAR`` from environment variables.
+
+    If *value* matches ``${VAR}`` or ``$VAR``, the named environment
+    variable is looked up.  If the var is not set, an empty string is
+    returned (matching shell convention).  Non-matching values are
+    returned unchanged.
+
+    Args:
+        value: Raw string to resolve.
+
+    Returns:
+        Resolved value, or ``None`` if *value* was ``None``.
+    """
+    if value is None:
+        return None
+    m = _ENV_VAR_RE.match(value)
+    if m:
+        return os.environ.get(m.group(1), "")
+    return value
+
+
+# ---------------------------------------------------------------------------
 # Dataclasses
 # ---------------------------------------------------------------------------
+
+
+@dataclass
+class ModelProfile:
+    """LLM model profile — model name, base URL, and API key.
+
+    All fields are optional; when ``None``, the ``LLMRegistry``
+    falls back to environment variables and sensible defaults.
+
+    Attributes:
+        model: Model name (e.g. ``"gpt-4o"``).  Defaults to ``"gpt-4o"``.
+        base_url: API base URL (e.g. ``"https://api.openai.com/v1"``).
+            Defaults to ``OPENAI_BASE_URL`` env var.
+        api_key: API key.  Supports ``${VAR}`` / ``$VAR`` syntax for
+            referencing environment variables.  Defaults to
+            ``OPENAI_API_KEY`` env var.
+    """
+
+    model: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
 
 
 @dataclass
@@ -39,11 +91,13 @@ class ReviewerConfig:
         samples: Number of scoring samples collected per iteration.
         temperature: Temperature for reviewer LLM calls.
         max_retries_per_sample: Max retries per individual scoring sample.
+        model: Optional model profile for the reviewer role.
     """
 
     samples: int = 3
     temperature: float = 0.0
     max_retries_per_sample: int = 2
+    model: ModelProfile | None = None
 
 
 @dataclass
@@ -52,9 +106,22 @@ class ImplementerConfig:
 
     Attributes:
         max_retries: Maximum number of retries for prompt generation calls.
+        model: Optional model profile for the implementer role.
     """
 
     max_retries: int = 1
+    model: ModelProfile | None = None
+
+
+@dataclass
+class TargetConfig:
+    """Target (prompt execution) settings.
+
+    Attributes:
+        model: Optional model profile for the target role.
+    """
+
+    model: ModelProfile | None = None
 
 
 @dataclass
@@ -89,12 +156,14 @@ class AppConfig:
         reviewer: Reviewer (scoring) settings.
         implementer: Implementer (prompt generation) settings.
         run_defaults: Default run parameters.
+        target: Target (prompt execution) model settings.
     """
 
     provider: ProviderConfig
     reviewer: ReviewerConfig
     implementer: ImplementerConfig
     run_defaults: RunDefaults
+    target: TargetConfig | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -183,21 +252,33 @@ def _parse_config(raw: dict[str, Any]) -> AppConfig:
     provider_raw = raw.get("provider", {})
     reviewer_raw = raw.get("reviewer", {})
     implementer_raw = raw.get("implementer", {})
+    target_raw = raw.get("target")
     run_raw = raw.get("run", {})
 
     provider = ProviderConfig(
         max_retries=provider_raw.get("max_retries", 3),
     )
 
+    reviewer_model_raw = reviewer_raw.get("model")
     reviewer = ReviewerConfig(
         samples=reviewer_raw.get("samples", 3),
         temperature=reviewer_raw.get("temperature", 0.0),
         max_retries_per_sample=reviewer_raw.get("max_retries_per_sample", 2),
+        model=_parse_model_profile(reviewer_model_raw) if reviewer_model_raw else None,
     )
 
+    implementer_model_raw = implementer_raw.get("model")
     implementer = ImplementerConfig(
         max_retries=implementer_raw.get("max_retries", 1),
+        model=_parse_model_profile(implementer_model_raw) if implementer_model_raw else None,
     )
+
+    target: TargetConfig | None = None
+    if isinstance(target_raw, dict):
+        target_model_raw = target_raw.get("model")
+        target = TargetConfig(
+            model=_parse_model_profile(target_model_raw) if target_model_raw else None,
+        )
 
     run_defaults = RunDefaults(
         target_score=run_raw.get("target_score", 85),
@@ -211,4 +292,18 @@ def _parse_config(raw: dict[str, Any]) -> AppConfig:
         reviewer=reviewer,
         implementer=implementer,
         run_defaults=run_defaults,
+        target=target,
+    )
+
+
+def _parse_model_profile(raw: dict[str, Any]) -> ModelProfile:
+    """Parse a YAML model section into a ``ModelProfile``.
+
+    Environment variables in ``api_key`` (``${VAR}`` / ``$VAR``) are
+    resolved during parsing.
+    """
+    return ModelProfile(
+        model=raw.get("model"),
+        base_url=raw.get("base_url"),
+        api_key=_resolve_env(raw.get("api_key")),
     )

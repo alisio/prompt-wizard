@@ -8,10 +8,12 @@ import yaml
 
 from prompt_wizard.config import (
     ImplementerConfig,
+    ModelProfile,
     ProviderConfig,
     ReviewerConfig,
     RunDefaults,
     RunOverrides,
+    TargetConfig,
     apply_overrides,
     load_config,
 )
@@ -287,6 +289,125 @@ class TestRunOverrides:
         overrides = RunOverrides()
         assert overrides.target_score is None
         assert overrides.max_iterations is None
+
+
+# ---------------------------------------------------------------------------
+# load_config — model profiles per role
+# ---------------------------------------------------------------------------
+
+class TestLoadConfigModelProfiles:
+    """Per-role ``model:`` sections in YAML."""
+
+    def test_parses_implementer_model(self, tmp_path: Path) -> None:
+        """``implementer.model.{model,base_url,api_key}`` is parsed."""
+        cfg_file = _write_yaml(tmp_path / "cfg.yaml", {
+            "implementer": {
+                "max_retries": 2,
+                "model": {
+                    "model": "impl-model",
+                    "base_url": "https://impl.example.com",
+                    "api_key": "impl-key",
+                },
+            },
+        })
+        config = load_config(cfg_file)
+        impl = config.implementer.model
+        assert impl is not None
+        assert isinstance(impl, ModelProfile)
+        assert impl.model == "impl-model"
+        assert impl.base_url == "https://impl.example.com"
+        assert impl.api_key == "impl-key"
+
+    def test_parses_reviewer_model(self, tmp_path: Path) -> None:
+        """``reviewer.model.{model,base_url,api_key}`` is parsed."""
+        cfg_file = _write_yaml(tmp_path / "cfg.yaml", {
+            "reviewer": {
+                "samples": 5,
+                "model": {
+                    "model": "rev-model",
+                    "base_url": "https://rev.example.com",
+                    "api_key": "rev-key",
+                },
+            },
+        })
+        config = load_config(cfg_file)
+        rev = config.reviewer.model
+        assert rev is not None
+        assert rev.model == "rev-model"
+        assert rev.base_url == "https://rev.example.com"
+        assert rev.api_key == "rev-key"
+        # Other reviewer fields still parsed
+        assert config.reviewer.samples == 5
+
+    def test_parses_target_model(self, tmp_path: Path) -> None:
+        """``target.model.{model,base_url,api_key}`` is parsed."""
+        cfg_file = _write_yaml(tmp_path / "cfg.yaml", {
+            "target": {
+                "model": {
+                    "model": "tgt-model",
+                    "base_url": "https://tgt.example.com",
+                    "api_key": "tgt-key",
+                },
+            },
+        })
+        config = load_config(cfg_file)
+        assert config.target is not None
+        assert isinstance(config.target, TargetConfig)
+        tgt = config.target.model
+        assert tgt is not None
+        assert tgt.model == "tgt-model"
+        assert tgt.base_url == "https://tgt.example.com"
+        assert tgt.api_key == "tgt-key"
+
+    def test_model_none_when_section_absent(self, tmp_path: Path) -> None:
+        """No ``model:`` sections → ``ModelProfile`` is ``None``."""
+        cfg_file = _write_yaml(tmp_path / "cfg.yaml", {})
+        config = load_config(cfg_file)
+
+        assert config.implementer.model is None
+        assert config.reviewer.model is None
+        assert config.target is None
+
+    def test_model_none_when_only_max_retries(self, tmp_path: Path) -> None:
+        """A section without ``model:`` yields ``model is None``."""
+        cfg_file = _write_yaml(tmp_path / "cfg.yaml", {
+            "implementer": {"max_retries": 2},
+            "reviewer": {"samples": 4},
+        })
+        config = load_config(cfg_file)
+        assert config.implementer.model is None
+        assert config.reviewer.model is None
+
+    def test_partial_model_section(self, tmp_path: Path) -> None:
+        """A partial ``model:`` section fills missing fields with ``None``."""
+        cfg_file = _write_yaml(tmp_path / "cfg.yaml", {
+            "target": {"model": {"model": "tgt-model"}},
+        })
+        config = load_config(cfg_file)
+        assert config.target is not None
+        assert config.target.model is not None
+        assert config.target.model.model == "tgt-model"
+        assert config.target.model.base_url is None
+        assert config.target.model.api_key is None
+
+    def test_api_key_env_var_resolved_during_parse(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """``api_key: ${VAR}`` is resolved to the env value at parse time."""
+        monkeypatch.setenv("MY_ROUTER_KEY", "router-secret")
+        cfg_file = _write_yaml(tmp_path / "cfg.yaml", {
+            "target": {
+                "model": {
+                    "model": "tgt-model",
+                    "base_url": "https://tgt.example.com",
+                    "api_key": "${MY_ROUTER_KEY}",
+                },
+            },
+        })
+        config = load_config(cfg_file)
+        assert config.target is not None
+        assert config.target.model is not None
+        assert config.target.model.api_key == "router-secret"
 
 
 # ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ from prompt_wizard.engine.batch import run_evaluation
 from prompt_wizard.llm_client import Message
 from prompt_wizard.models import Evaluation, Status
 from prompt_wizard.repository import Repository, SqliteRepository
+from tests.conftest import FakeLLMRegistry
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -67,7 +68,7 @@ class _EvalLLM:
         self.fail_row = fail_row
         self.call_count = 0
 
-    def complete(self, profile: str, messages: list[Message]) -> str:
+    def complete(self, profile: str | None, messages: list[Message]) -> str:
         self.call_count += 1
         if self.fail_row is not None and self.call_count == self.fail_row:
             raise RuntimeError("LLM call failed")
@@ -101,7 +102,7 @@ class TestRunEvaluation:
             evaluation_id=ev.id,
             config=config,
             repo=repo,
-            llm=llm,
+            llm_registry=FakeLLMRegistry(llm),
             embedder=embedder,
         )
 
@@ -134,7 +135,7 @@ class TestRunEvaluation:
             evaluation_id=ev.id,
             config=config,
             repo=repo,
-            llm=llm,
+            llm_registry=FakeLLMRegistry(llm),
             embedder=embedder,
         )
 
@@ -167,7 +168,7 @@ class TestRunEvaluation:
             evaluation_id=ev.id,
             config=config,
             repo=repo,
-            llm=llm,
+            llm_registry=FakeLLMRegistry(llm),
             embedder=embedder,
         )
 
@@ -203,7 +204,7 @@ class TestRunEvaluation:
             evaluation_id=ev.id,
             config=config,
             repo=repo,
-            llm=llm,
+            llm_registry=FakeLLMRegistry(llm),
             embedder=embedder,
         )
 
@@ -244,7 +245,7 @@ class TestRunEvaluation:
             evaluation_id=ev.id,
             config=config,
             repo=repo,
-            llm=llm,
+            llm_registry=FakeLLMRegistry(llm),
             embedder=embedder,
         )
 
@@ -264,7 +265,7 @@ class TestRunEvaluation:
                 evaluation_id=999,
                 config=config,
                 repo=repo,
-                llm=llm,
+                llm_registry=FakeLLMRegistry(llm),
                 embedder=embedder,
             )
 
@@ -286,7 +287,7 @@ class TestRunEvaluation:
         captured: list[str] = []
 
         class _CaptureLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 captured.append(messages[-1].content if messages else "")
                 return "response"
 
@@ -294,7 +295,7 @@ class TestRunEvaluation:
             evaluation_id=ev.id,
             config=config,
             repo=repo,
-            llm=_CaptureLLM(),
+            llm_registry=FakeLLMRegistry(_CaptureLLM()),
             embedder=embedder,
         )
 
@@ -326,6 +327,6 @@ class TestS3BatchValidateTransition:
                 evaluation_id=ev.id,
                 config=config,
                 repo=repo,
-                llm=_EvalLLM(),
+                llm_registry=FakeLLMRegistry(_EvalLLM()),
                 embedder=embedder,
             )

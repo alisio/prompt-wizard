@@ -21,7 +21,7 @@ from prompt_wizard.config import AppConfig, RunOverrides, apply_overrides, load_
 from prompt_wizard.embedder import DeterministicEmbedder
 from prompt_wizard.engine.batch import run_evaluation
 from prompt_wizard.engine.runner import run_prompt_wizard
-from prompt_wizard.llm_client import HttpxLLMClient
+from prompt_wizard.llm_client import LLMRegistry
 from prompt_wizard.models import Evaluation, Run, Snapshot, Status
 from prompt_wizard.notifier import Notifier
 from prompt_wizard.parsers import read_expected_csv
@@ -57,29 +57,15 @@ def _resolve_config_path(config_arg: Path | None) -> Path:
     return Path(__file__).parent / "config.example.yaml"
 
 
-def _make_llm_client(model: str | None = None) -> HttpxLLMClient:
-    """Build an ``HttpxLLMClient`` from environment variables.
+def _make_llm_registry(config: AppConfig) -> LLMRegistry:
+    """Build an ``LLMRegistry`` from an ``AppConfig``.
 
-    Reads ``OPENAI_BASE_URL`` and ``OPENAI_API_KEY``.
-    ``OPENAI_BASE_URL`` defaults to ``https://api.openai.com/v1``; the
-    trailing ``/v1`` is stripped if present so the client does not double it.
+    Creates one ``HttpxLLMClient`` per role (implementer, reviewer,
+    target) from the config's ``ModelProfile`` sections, falling back
+    to environment variables (``OPENAI_BASE_URL`` / ``OPENAI_API_KEY``)
+    and sensible defaults for any missing field.
     """
-    import os
-
-    base_url = os.environ.get(
-        "OPENAI_BASE_URL", "https://api.openai.com/v1",
-    ).rstrip("/")
-    # Strip trailing /v1 so the client does not produce /v1/v1/chat/completions
-    if base_url.endswith("/v1"):
-        base_url = base_url[:-3].rstrip("/")
-
-    api_key = os.environ.get("OPENAI_API_KEY", "")
-
-    return HttpxLLMClient(
-        base_url=base_url,
-        api_key=api_key,
-        model=model or "gpt-4o",
-    )
+    return LLMRegistry(config)
 
 
 def _build_repo(db_path: Path | None) -> SqliteRepository:
@@ -182,8 +168,10 @@ def wizard(
     config: Annotated[Path | None, typer.Option("--config", "-f",
         help="Path to configuration file.",
         exists=False)] = None,
-    model: Annotated[str | None, typer.Option("--model", "-m",
-        help="Override the LLM model for implementer / reviewer.")] = None,
+    implementer_model: Annotated[str | None, typer.Option("--implementer-model",
+        help="Override the model for the implementer role.")] = None,
+    reviewer_model: Annotated[str | None, typer.Option("--reviewer-model",
+        help="Override the model for the reviewer role.")] = None,
     profile: Annotated[str | None, typer.Option("--profile", "-p",
         help="Target model profile for the run.")] = None,
     db: Annotated[Path | None, typer.Option("--db",
@@ -199,7 +187,7 @@ def wizard(
     """
     cfg = load_config(_resolve_config_path(config))
     repo = _build_repo(db)
-    llm = _make_llm_client(model)
+    llm_registry = _make_llm_registry(cfg)
 
     # Resolve target profile
     target_profile = profile or "gpt-4o"
@@ -216,6 +204,8 @@ def wizard(
         desired_output=desired_output,
         context_input=context_input or None,
         target_profile=target_profile,
+        implementer_profile=implementer_model,
+        reviewer_profile=reviewer_model,
         target_score=snapshot_cfg.run_defaults.target_score,
         max_iterations=snapshot_cfg.run_defaults.max_iterations,
     )
@@ -238,7 +228,7 @@ def wizard(
             run_id=run_id,
             config=snapshot_cfg,
             repo=repo,
-            llm=llm,
+            llm_registry=llm_registry,
             notifier=notifier,
         )
     except Exception:
@@ -298,7 +288,7 @@ def wizard_eval(
 
     cfg = load_config(_resolve_config_path(config))
     repo = _build_repo(db)
-    llm = _make_llm_client(model)
+    llm_registry = _make_llm_registry(cfg)
     embedder = DeterministicEmbedder()
 
     # Create Evaluation
@@ -323,7 +313,7 @@ def wizard_eval(
             evaluation_id=evaluation_id,
             config=cfg,
             repo=repo,
-            llm=llm,
+            llm_registry=llm_registry,
             embedder=embedder,
         )
     except Exception:
@@ -379,8 +369,6 @@ def wizard_serve(
     db: Annotated[Path | None, typer.Option("--db",
         help="Path to SQLite database file.",
         exists=False)] = None,
-    model: Annotated[str | None, typer.Option("--model", "-m",
-        help="Override the LLM model.")] = None,
 ) -> None:
     """Start the Prompt Wizard web server."""
     # Import uvicorn lazily so the CLI stays fast to import
@@ -388,7 +376,7 @@ def wizard_serve(
 
     cfg = load_config(_resolve_config_path(config))
     repo = _build_repo(db)
-    llm = _make_llm_client(model)
+    llm_registry = _make_llm_registry(cfg)
     embedder = DeterministicEmbedder()
 
     from prompt_wizard.api import create_app
@@ -396,7 +384,7 @@ def wizard_serve(
     fastapi_app = create_app(
         config=cfg,
         repository=repo,
-        llm=llm,
+        llm_registry=llm_registry,
         embedder=embedder,
     )
 

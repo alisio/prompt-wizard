@@ -17,9 +17,10 @@ from prompt_wizard.config import (
     RunDefaults,
 )
 from prompt_wizard.engine.runner import run_prompt_wizard
-from prompt_wizard.llm_client import Message
+from prompt_wizard.llm_client import LLMClient, Message
 from prompt_wizard.models import Run, Status
 from prompt_wizard.repository import Repository, SqliteRepository
+from tests.conftest import FakeLLMRegistry
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -60,7 +61,7 @@ class _ScoreLLM:
         self._idx = 0
         self.implementer_calls = 0
 
-    def complete(self, profile: str, messages: list[Message]) -> str:
+    def complete(self, profile: str | None, messages: list[Message]) -> str:
         # Implementer call: messages have system prompt with "prompt engineer"
         if any("prompt engineer" in m.content.lower() for m in messages):
             self.implementer_calls += 1
@@ -99,7 +100,7 @@ class TestRunPromptWizard:
         # Iter 2: target=60, reviewer=90 → score=90, >=85 → stop
         llm = _ScoreLLM(scores=[50.0, 70.0, 60.0, 90.0])
 
-        run_prompt_wizard(run_id=run.id, config=config, repo=repo, llm=llm)
+        run_prompt_wizard(run_id=run.id, config=config, repo=repo, llm_registry=FakeLLMRegistry(llm))
 
         # Check final state
         updated = repo.get_run(run.id)
@@ -118,7 +119,7 @@ class TestRunPromptWizard:
 
         llm = _ScoreLLM(scores=[60.0, 65.0, 70.0])
 
-        run_prompt_wizard(run_id=run.id, config=config, repo=repo, llm=llm)
+        run_prompt_wizard(run_id=run.id, config=config, repo=repo, llm_registry=FakeLLMRegistry(llm))
 
         updated = repo.get_run(run.id)
         assert updated is not None
@@ -139,7 +140,7 @@ class TestRunPromptWizard:
             def __init__(self) -> None:
                 self.call_count = 0
 
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 self.call_count += 1
                 if self.call_count >= 2:
                     # After first iteration, signal stop
@@ -150,7 +151,7 @@ class TestRunPromptWizard:
             run_id=run.id,
             config=config,
             repo=repo,
-            llm=_StoppableLLM(),
+            llm_registry=FakeLLMRegistry(_StoppableLLM()),
         )
 
         updated = repo.get_run(run.id)
@@ -167,7 +168,7 @@ class TestRunPromptWizard:
         call_count = [0]
 
         class _FailOneIterLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 call_count[0] += 1
                 # Implementer calls have system prompt about prompt engineer
                 if any("prompt engineer" in m.content.lower() for m in messages):
@@ -181,7 +182,7 @@ class TestRunPromptWizard:
             run_id=run.id,
             config=config,
             repo=repo,
-            llm=_FailOneIterLLM(),
+            llm_registry=FakeLLMRegistry(_FailOneIterLLM()),
         )
 
         updated = repo.get_run(run.id)
@@ -198,7 +199,7 @@ class TestRunPromptWizard:
 
         llm = _ScoreLLM(scores=[50.0, 80.0, 95.0])
 
-        run_prompt_wizard(run_id=run.id, config=config, repo=repo, llm=llm)
+        run_prompt_wizard(run_id=run.id, config=config, repo=repo, llm_registry=FakeLLMRegistry(llm))
 
         updated = repo.get_run(run.id)
         assert updated is not None
@@ -211,7 +212,7 @@ class TestRunPromptWizard:
         """Non-existent run_id raises ValueError."""
         llm = _ScoreLLM(scores=[50.0])
         with pytest.raises(ValueError, match="not found"):
-            run_prompt_wizard(run_id=999, config=config, repo=repo, llm=llm)
+            run_prompt_wizard(run_id=999, config=config, repo=repo, llm_registry=FakeLLMRegistry(llm))
 
     def test_notifier_receives_events(
         self, repo: Repository, config: AppConfig,
@@ -237,7 +238,7 @@ class TestRunPromptWizard:
             run_id=run.id,
             config=config,
             repo=repo,
-            llm=llm,
+            llm_registry=FakeLLMRegistry(llm),
             notifier=_FakeNotifier(),
         )
 
@@ -257,7 +258,7 @@ class TestRunPromptWizard:
         call_count = [0]
 
         class _FailLLM:
-            def complete(self, profile: str, messages: list[Message]) -> str:
+            def complete(self, profile: str | None, messages: list[Message]) -> str:
                 call_count[0] += 1
                 # Always fail the implementer call
                 if any("prompt engineer" in m.content.lower() for m in messages):
@@ -268,7 +269,7 @@ class TestRunPromptWizard:
             run_id=run.id,
             config=config,
             repo=repo,
-            llm=_FailLLM(),
+            llm_registry=FakeLLMRegistry(_FailLLM()),
         )
 
         updated = repo.get_run(run.id)
@@ -276,3 +277,132 @@ class TestRunPromptWizard:
         assert updated.status == Status.FAILED
         iterations = repo.list_iterations(run.id)
         assert len(iterations) == 1  # only the failed iteration
+
+
+# ---------------------------------------------------------------------------
+# Role-specific registry usage (LLM per role)
+# ---------------------------------------------------------------------------
+
+
+class _RecordingLLM:
+    """Fake LLM that records every call's (profile, messages)."""
+
+    def __init__(self, response: str = '{"score": 85, "feedback": "OK."}') -> None:
+        self.response = response
+        self.calls: list[tuple[str | None, list[Message]]] = []
+
+    def complete(self, profile: str | None, messages: list[Message]) -> str:
+        self.calls.append((profile, messages))
+        return self.response
+
+
+class TestRoleSpecificRegistry:
+    """Each role resolves its own client via the registry."""
+
+    def test_roles_use_distinct_registry_clients(
+        self, repo: Repository, config: AppConfig,
+    ) -> None:
+        """implementer/reviewer/target each call ``for_role`` with their role."""
+        run = repo.add_run(Run(
+            desired_output="Summarize text",
+            target_profile="target-model",
+            target_score=50,
+            max_iterations=1,
+        ))
+        assert run.id is not None
+
+        clients = {
+            "implementer": _RecordingLLM('{"prompt": "You are helpful."}'),
+            "reviewer": _RecordingLLM('{"score": 90, "feedback": "Great."}'),
+            "target": _RecordingLLM("Target output."),
+        }
+
+        run_prompt_wizard(
+            run_id=run.id,
+            config=config,
+            repo=repo,
+            llm_registry=FakeLLMRegistry(clients),  # type: ignore[arg-type]
+        )
+
+        impl = clients["implementer"]
+        rev = clients["reviewer"]
+        tgt = clients["target"]
+
+        # Each client was actually used
+        assert len(impl.calls) >= 1
+        assert len(rev.calls) >= 1
+        assert len(tgt.calls) >= 1
+
+        # Implementer got the run's implementer_profile (None → passed as None)
+        assert impl.calls[0][0] is None
+
+        # Target got the run's target_profile
+        assert tgt.calls[0][0] == "target-model"
+
+        # Reviewer got the run's reviewer_profile (None → passed as None)
+        assert rev.calls[0][0] is None
+
+    def test_implementer_profile_override_is_passed_to_complete(
+        self, repo: Repository, config: AppConfig,
+    ) -> None:
+        """``run.implementer_profile`` string overrides the implementer model."""
+        run = repo.add_run(Run(
+            desired_output="Summarize text",
+            target_profile="target-model",
+            implementer_profile="impl-override",
+            reviewer_profile="rev-override",
+            target_score=50,
+            max_iterations=1,
+        ))
+        assert run.id is not None
+
+        clients = {
+            "implementer": _RecordingLLM('{"prompt": "You are helpful."}'),
+            "reviewer": _RecordingLLM('{"score": 90, "feedback": "Great."}'),
+            "target": _RecordingLLM("Target output."),
+        }
+
+        run_prompt_wizard(
+            run_id=run.id,
+            config=config,
+            repo=repo,
+            llm_registry=FakeLLMRegistry(clients),  # type: ignore[arg-type]
+        )
+
+        impl = clients["implementer"]
+        rev = clients["reviewer"]
+        tgt = clients["target"]
+
+        assert impl.calls[0][0] == "impl-override"
+        assert rev.calls[0][0] == "rev-override"
+        assert tgt.calls[0][0] == "target-model"
+
+    def test_registry_is_queried_with_correct_role_names(
+        self, repo: Repository, config: AppConfig,
+    ) -> None:
+        """The registry is asked for each role by its exact name."""
+        run = repo.add_run(Run(
+            desired_output="Summarize text",
+            target_profile="target-model",
+            target_score=50,
+            max_iterations=1,
+        ))
+        assert run.id is not None
+
+        queried: list[str] = []
+
+        class _TrackingRegistry:
+            def for_role(self, role: str) -> LLMClient:
+                queried.append(role)
+                return _RecordingLLM()
+
+        run_prompt_wizard(
+            run_id=run.id,
+            config=config,
+            repo=repo,
+            llm_registry=_TrackingRegistry(),
+        )
+
+        assert "implementer" in queried
+        assert "reviewer" in queried
+        assert "target" in queried

@@ -26,9 +26,10 @@ from prompt_wizard.api import (
 )
 from prompt_wizard.config import AppConfig, load_config
 from prompt_wizard.embedder import DeterministicEmbedder, Embedder
-from prompt_wizard.llm_client import Message
+from prompt_wizard.llm_client import LLMRegistryProto, Message
 from prompt_wizard.models import Evaluation, Run, Status
 from prompt_wizard.repository import Repository, SqliteRepository
+from tests.conftest import FakeLLMRegistry
 
 # ---------------------------------------------------------------------------
 # Fake LLM — deterministic, no network
@@ -43,7 +44,7 @@ class FakeLLM:
     and target-execution calls.
     """
 
-    def complete(self, profile: str, messages: list[Message]) -> str:
+    def complete(self, profile: str | None, messages: list[Message]) -> str:
         combined = " ".join(m.content.lower() for m in messages)
 
         if "prompt engineer" in combined:
@@ -76,6 +77,12 @@ def repo(tmp_db: Path) -> Repository:
 def fake_llm() -> FakeLLM:
     """A fake LLM that never makes network calls."""
     return FakeLLM()
+
+
+@pytest.fixture
+def fake_llm_registry(fake_llm: FakeLLM) -> LLMRegistryProto:
+    """A fake registry returning the same FakeLLM for every role."""
+    return FakeLLMRegistry(fake_llm)
 
 
 @pytest.fixture
@@ -155,14 +162,14 @@ class TestRunE2E:
         self,
         cfg: AppConfig,
         repo: Repository,
-        fake_llm: FakeLLM,
+        fake_llm_registry: LLMRegistryProto,
         embedder: Embedder,
     ) -> None:
         """A run with target_score=50 should converge in 1 iteration."""
         client = TestClient(create_app(
             config=cfg,
             repository=repo,
-            llm=fake_llm,
+            llm_registry=fake_llm_registry,
             embedder=embedder,
         ))
 
@@ -230,7 +237,7 @@ class TestEvaluationE2E:
         self,
         cfg: AppConfig,
         repo: Repository,
-        fake_llm: FakeLLM,
+        fake_llm_registry: LLMRegistryProto,
         embedder: Embedder,
         csv_path: Path,
     ) -> None:
@@ -238,7 +245,7 @@ class TestEvaluationE2E:
         client = TestClient(create_app(
             config=cfg,
             repository=repo,
-            llm=fake_llm,
+            llm_registry=fake_llm_registry,
             embedder=embedder,
         ))
 
@@ -312,7 +319,7 @@ class TestEvaluationE2E:
         self,
         cfg: AppConfig,
         repo: Repository,
-        fake_llm: FakeLLM,
+        fake_llm_registry: LLMRegistryProto,
         embedder: Embedder,
         tmp_path: Path,
     ) -> None:
@@ -326,7 +333,7 @@ class TestEvaluationE2E:
         client = TestClient(create_app(
             config=cfg,
             repository=repo,
-            llm=fake_llm,
+            llm_registry=fake_llm_registry,
             embedder=embedder,
         ))
 

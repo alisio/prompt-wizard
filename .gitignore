@@ -9,3 +9,5 @@ dist/
 config.yaml
 config.*.yaml
 !config.example.yaml
+.env
+.env.*

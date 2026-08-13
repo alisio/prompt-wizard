@@ -22,7 +22,7 @@ from prompt_wizard.embedder import DeterministicEmbedder, Embedder
 from prompt_wizard.engine.batch import run_evaluation
 from prompt_wizard.engine.orchestrator import validate_transition
 from prompt_wizard.engine.runner import run_prompt_wizard
-from prompt_wizard.llm_client import LLMClient
+from prompt_wizard.llm_client import LLMRegistryProto
 from prompt_wizard.models import Evaluation, Run, Snapshot, Status
 from prompt_wizard.notifier import NoopNotifier
 from prompt_wizard.parsers import export_csv, export_json
@@ -41,6 +41,8 @@ class CreateRunRequest(BaseModel):
     desired_output: str = Field(min_length=1, max_length=5000)
     context_input: str | None = None
     target_profile: str | None = None
+    implementer_profile: str | None = None
+    reviewer_profile: str | None = None
     target_score: int | None = None
     max_iterations: int | None = None
 
@@ -50,6 +52,8 @@ class CreateEvaluationRequest(BaseModel):
 
     csv_path: str = Field(min_length=1, max_length=2000)
     target_profile: str = Field(min_length=1, max_length=200)
+    implementer_profile: str | None = None
+    reviewer_profile: str | None = None
     message_template: str | None = None
 
 
@@ -78,7 +82,7 @@ def _get_lock(d: dict[int, threading.Lock], key: int) -> threading.Lock:
 def create_app(
     config: AppConfig,
     repository: Repository,
-    llm: LLMClient,
+    llm_registry: LLMRegistryProto,
     embedder: Embedder | None = None,
 ) -> FastAPI:
     """Create a configured FastAPI application.
@@ -86,7 +90,7 @@ def create_app(
     Args:
         config: Application configuration.
         repository: Data repository.
-        llm: LLM client.
+        llm_registry: LLM registry providing a client per role.
         embedder: Embedder instance (default: DeterministicEmbedder).
 
     Returns:
@@ -98,7 +102,7 @@ def create_app(
     # Store dependencies in app.state
     app.state.config = config
     app.state.repo = repository
-    app.state.llm = llm
+    app.state.llm_registry = llm_registry
     app.state.embedder = _embedder
 
     # ------------------------------------------------------------------
@@ -112,6 +116,8 @@ def create_app(
             "desired_output": run.desired_output,
             "context_input": run.context_input,
             "target_profile": run.target_profile,
+            "implementer_profile": run.implementer_profile,
+            "reviewer_profile": run.reviewer_profile,
             "max_iterations": run.max_iterations,
             "target_score": run.target_score,
             "max_failed_iterations": run.max_failed_iterations,
@@ -127,6 +133,8 @@ def create_app(
             "status": ev.status.value if isinstance(ev.status, Status) else ev.status,
             "csv_path": ev.csv_path,
             "target_profile": ev.target_profile,
+            "implementer_profile": ev.implementer_profile,
+            "reviewer_profile": ev.reviewer_profile,
             "message_template": ev.message_template,
             "avg_score": ev.avg_score,
             "p50_score": ev.p50_score,
@@ -153,6 +161,8 @@ def create_app(
             desired_output=payload.desired_output,
             context_input=payload.context_input,
             target_profile=profile,
+            implementer_profile=payload.implementer_profile,
+            reviewer_profile=payload.reviewer_profile,
             target_score=target,
             max_iterations=max_iter,
         )
@@ -193,7 +203,7 @@ def create_app(
     def start_run(run_id: int) -> dict[str, str]:
         repo: Repository = app.state.repo
         cfg: AppConfig = app.state.config
-        llm: LLMClient = app.state.llm
+        llm_registry: LLMRegistryProto = app.state.llm_registry
 
         lock = _get_lock(_run_locks, run_id)
         with lock:
@@ -224,7 +234,7 @@ def create_app(
                         run_id=run_id,
                         config=cfg,
                         repo=repo,
-                        llm=llm,
+                        llm_registry=llm_registry,
                         notifier=NoopNotifier(),
                     )
                 except Exception:
@@ -291,6 +301,8 @@ def create_app(
         ev = Evaluation(
             csv_path=payload.csv_path,
             target_profile=payload.target_profile,
+            implementer_profile=payload.implementer_profile,
+            reviewer_profile=payload.reviewer_profile,
             message_template=payload.message_template or "{input}",
         )
         saved = repo.add_evaluation(ev)
@@ -313,7 +325,7 @@ def create_app(
     def start_evaluation(evaluation_id: int) -> dict[str, str]:
         repo: Repository = app.state.repo
         cfg: AppConfig = app.state.config
-        llm: LLMClient = app.state.llm
+        llm_registry: LLMRegistryProto = app.state.llm_registry
         embedder: Embedder = app.state.embedder
 
         lock = _get_lock(_eval_locks, evaluation_id)
@@ -345,7 +357,7 @@ def create_app(
                         evaluation_id=evaluation_id,
                         config=cfg,
                         repo=repo,
-                        llm=llm,
+                        llm_registry=llm_registry,
                         embedder=embedder,
                     )
                 except Exception:
