@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "respx", "pytest-cov"]
+dev = ["pytest", "respx", "pytest-cov", "ruff", "mypy"]
 
 [project.scripts]
 prompt-wizard = "prompt_wizard.cli:app"
